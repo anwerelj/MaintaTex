@@ -1,8 +1,10 @@
-from datetime import date
+from datetime import datetime, date
 from django import forms
 from django.contrib.auth import authenticate, get_user_model
 from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
+from mongoengine.errors import DoesNotExist
+
 from .models import Breakdown, Intervention, Machine, Profile
 
 UserModel = get_user_model()
@@ -80,15 +82,15 @@ class SignUpForm(forms.Form):
             last_name=self.cleaned_data['last_name'],
             password=self.cleaned_data['password'],
         )
-        Profile.objects.create(
-            user=user,
+        Profile(
+            user_id=user.username,
             role=self.cleaned_data['role'],
             phone_number=self.cleaned_data['phone_number'],
-        )
+        ).save()
         return user
 
 
-class UserForm(forms.ModelForm):
+class UserForm(forms.Form):
     """Used by the administrator to create and update user accounts."""
 
     role = forms.ChoiceField(choices=Profile.ROLE_CHOICES)
@@ -97,31 +99,32 @@ class UserForm(forms.ModelForm):
                                help_text='Enter any non-empty password.')
     password_confirm = forms.CharField(widget=forms.PasswordInput, required=False,
                                        label='Confirm password')
-
-    class Meta:
-        model = User
-        fields = ['username', 'first_name', 'last_name', 'email', 'is_active']
-        labels = {'is_active': 'Account active'}
+    is_active = forms.BooleanField(required=False, label='Account active')
 
     def __init__(self, *args, **kwargs):
+        self.user_instance = kwargs.pop('instance', None)
         super().__init__(*args, **kwargs)
-        self.fields['is_active'].widget.attrs['class'] = 'form-check-input'
         self.fields['email'].required = True
         self.fields['first_name'].required = True
         self.fields['last_name'].required = True
-        profile = getattr(self.instance, 'profile', None) if self.instance.pk else None
-        if self.instance.pk:
-            if profile:
+        if self.user_instance:
+            try:
+                profile = Profile.objects.get(user_id=self.user_instance.username)
                 self.fields['role'].initial = profile.role
                 self.fields['phone_number'].initial = profile.phone_number
-            self.fields['password'].help_text = 'Leave empty to keep the current password.'
+                self.fields['password'].help_text = 'Leave empty to keep the current password.'
+            except DoesNotExist:
+                pass
         else:
             self.fields['password'].required = True
             self.fields['password_confirm'].required = True
 
     def clean_email(self):
         email = self.cleaned_data['email'].strip().lower()
-        if User.objects.filter(email__iexact=email).exclude(pk=self.instance.pk).exists():
+        queryset = User.objects.filter(email__iexact=email)
+        if self.user_instance:
+            queryset = queryset.exclude(pk=self.user_instance.pk)
+        if queryset.exists():
             raise forms.ValidationError('An account with this email already exists.')
         return email
 
@@ -137,38 +140,65 @@ class UserForm(forms.ModelForm):
         return cleaned_data
 
     def save(self, commit=True):
-        user = super().save(commit=False)
+        if self.user_instance:
+            user = self.user_instance
+        else:
+            user = User()
+        
+        user.username = self.cleaned_data['email']
+        user.email = self.cleaned_data['email']
+        user.first_name = self.cleaned_data['first_name']
+        user.last_name = self.cleaned_data['last_name']
+        user.is_active = self.cleaned_data['is_active']
+        
         password = self.cleaned_data.get('password')
         if password:
             user.set_password(password)
         user.save()
+        
         profile_defaults = {
             'role': self.cleaned_data['role'],
             'phone_number': self.cleaned_data.get('phone_number', ''),
         }
-        Profile.objects.update_or_create(user=user, defaults=profile_defaults)
+        Profile.objects.update_or_create(user_id=user.username, defaults=profile_defaults)
         return user
 
 
-class MachineForm(forms.ModelForm):
-    class Meta:
-        model = Machine
-        fields = ['name', 'code', 'machine_type', 'location', 'status']
+class MachineForm(forms.Form):
+    name = forms.CharField(max_length=100)
+    code = forms.CharField(max_length=30, label='Machine code')
+    machine_type = forms.CharField(max_length=100, label='Machine type')
+    location = forms.CharField(max_length=100)
+    status = forms.ChoiceField(choices=Machine.STATUS_CHOICES)
 
     def clean_code(self):
         return self.cleaned_data['code'].strip().upper()
 
+    def save(self):
+        machine = Machine(
+            name=self.cleaned_data['name'],
+            code=self.cleaned_data['code'].strip().upper(),
+            machine_type=self.cleaned_data['machine_type'],
+            location=self.cleaned_data['location'],
+            status=self.cleaned_data['status'],
+        )
+        machine.save()
+        return machine
 
-class ReportBreakdownForm(forms.ModelForm):
+
+class ReportBreakdownForm(forms.Form):
     """Form used by the production manager (no status field)."""
 
-    class Meta:
-        model = Breakdown
-        fields = ['machine', 'category', 'description', 'breakdown_date', 'priority']
-        widgets = {
-            'breakdown_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
-            'description': forms.Textarea(attrs={'rows': 4}),
-        }
+    machine = forms.ChoiceField()
+    category = forms.ChoiceField(choices=Breakdown.CATEGORY_CHOICES, initial='other')
+    description = forms.CharField(widget=forms.Textarea(attrs={'rows': 4}))
+    breakdown_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'), initial=date.today)
+    priority = forms.ChoiceField(choices=Breakdown.PRIORITY_CHOICES, initial='medium')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['machine'].choices = [(str(m.id), f"{m.name} ({m.code})") for m in Machine.objects]
+        self.fields['description'].widget.attrs['rows'] = 4
 
     def clean_breakdown_date(self):
         breakdown_date = self.cleaned_data['breakdown_date']
@@ -182,24 +212,49 @@ class ReportBreakdownForm(forms.ModelForm):
             raise forms.ValidationError('Please describe the breakdown in at least 10 characters.')
         return description
 
+    def save(self, commit=True):
+        breakdown = Breakdown(
+            machine=Machine.objects.get(id=self.cleaned_data['machine']),
+            category=self.cleaned_data['category'],
+            description=self.cleaned_data['description'].strip(),
+            breakdown_date=datetime.combine(self.cleaned_data['breakdown_date'], datetime.min.time()),
+            priority=self.cleaned_data['priority'],
+        )
+        if commit:
+            breakdown.save()
+        return breakdown
+
 
 class BreakdownForm(ReportBreakdownForm):
     """Form used by the administrator (same fields + status)."""
 
-    class Meta(ReportBreakdownForm.Meta):
-        fields = ['machine', 'category', 'description', 'breakdown_date', 'priority', 'status']
+    status = forms.ChoiceField(choices=Breakdown.STATUS_CHOICES, initial='reported')
+
+    def save(self, commit=True):
+        breakdown = Breakdown(
+            machine=Machine.objects.get(id=self.cleaned_data['machine']),
+            category=self.cleaned_data['category'],
+            description=self.cleaned_data['description'].strip(),
+            breakdown_date=datetime.combine(self.cleaned_data['breakdown_date'], datetime.min.time()),
+            priority=self.cleaned_data['priority'],
+            status=self.cleaned_data['status'],
+        )
+        if commit:
+            breakdown.save()
+        return breakdown
 
 
-class TechnicianInterventionForm(forms.ModelForm):
+class TechnicianInterventionForm(forms.Form):
     """Form used by the technician: status, diagnosis and repair description."""
 
-    class Meta:
-        model = Intervention
-        fields = ['status', 'diagnosis', 'repair_description']
-        widgets = {
-            'diagnosis': forms.Textarea(attrs={'rows': 3}),
-            'repair_description': forms.Textarea(attrs={'rows': 3}),
-        }
+    status = forms.ChoiceField(choices=Intervention.STATUS_CHOICES)
+    diagnosis = forms.CharField(widget=forms.Textarea(attrs={'rows': 3}), required=False)
+    repair_description = forms.CharField(widget=forms.Textarea(attrs={'rows': 3}), required=False)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['diagnosis'].widget.attrs['rows'] = 3
+        self.fields['repair_description'].widget.attrs['rows'] = 3
 
     def clean(self):
         cleaned_data = super().clean()
@@ -211,49 +266,48 @@ class TechnicianInterventionForm(forms.ModelForm):
                                'A repair description is required to complete the intervention.')
         return cleaned_data
 
+    def save(self, intervention, commit=True):
+        intervention.status = self.cleaned_data['status']
+        intervention.diagnosis = self.cleaned_data['diagnosis']
+        intervention.repair_description = self.cleaned_data['repair_description']
+        if commit:
+            intervention.save()
+        return intervention
+
 
 class InterventionForm(TechnicianInterventionForm):
     """Form used by the maintenance manager (all fields)."""
 
-    class Meta(TechnicianInterventionForm.Meta):
-        fields = ['breakdown', 'technician', 'intervention_date', 'status',
-                  'diagnosis', 'repair_description']
-        widgets = {
-            'intervention_date': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
-            'diagnosis': forms.Textarea(attrs={'rows': 3}),
-            'repair_description': forms.Textarea(attrs={'rows': 3}),
-        }
+    breakdown = forms.ChoiceField()
+    technician = forms.ChoiceField()
+    intervention_date = forms.DateField(widget=forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'), initial=date.today)
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        active_technicians = User.objects.filter(
-            profile__role='technician', is_active=True)
-        self.fields['technician'].queryset = active_technicians
-        self.fields['technician'].label = 'Assigned technician'
-        self.fields['technician'].label_from_instance = lambda u: u.get_full_name() or u.username
+        
+        open_breakdowns = Breakdown.objects(status__ne='resolved')
+        self.fields['breakdown'].choices = [(str(b.id), f"#{b.id} · {b.get_category_display()} · {b.machine.name}") 
+                                             for b in open_breakdowns]
+        self.no_open_breakdowns = not open_breakdowns.exists()
+        
+        active_technicians = User.objects.filter(profile__role='technician', is_active=True)
+        self.fields['technician'].choices = [(u.username, u.get_full_name() or u.username) 
+                                              for u in active_technicians]
         self.no_active_technicians = not active_technicians.exists()
-        if self.no_active_technicians:
-            self.fields['technician'].help_text = (
-                'No active technicians are available. Ask the administrator to create '
-                'or approve a technician account.'
-            )
-        if not self.instance.pk:
-            open_breakdowns = Breakdown.objects.exclude(
-                status='resolved').select_related('machine')
-            self.fields['breakdown'].queryset = open_breakdowns
-            self.fields['breakdown'].label_from_instance = (
-                lambda breakdown: (
-                    f'#{breakdown.pk} · {breakdown.get_category_display()} · '
-                    f'{breakdown.machine.name}'
-                )
-            )
-            self.no_open_breakdowns = not open_breakdowns.exists()
-            if not self.no_open_breakdowns:
-                self.fields['breakdown'].help_text = (
-                    'The incident type is shown next to each breakdown.'
-                )
-            else:
-                self.fields['breakdown'].help_text = (
-                    'No open breakdowns are available. Ask a production manager to '
-                    'report an electrical, mechanical, or other breakdown first.'
-                )
+        self.fields['intervention_date'].widget.attrs['type'] = 'date'
+
+    def save(self, commit=True):
+        breakdown = Breakdown.objects.get(id=self.cleaned_data['breakdown'])
+        technician_user = User.objects.get(username=self.cleaned_data['technician'])
+        
+        intervention = Intervention(
+            breakdown=breakdown,
+            technician_user_id=technician_user.username,
+            intervention_date=datetime.combine(self.cleaned_data['intervention_date'], datetime.min.time()),
+            status=self.cleaned_data['status'],
+            diagnosis=self.cleaned_data['diagnosis'],
+            repair_description=self.cleaned_data['repair_description'],
+        )
+        if commit:
+            intervention.save()
+        return intervention

@@ -12,14 +12,14 @@
 
   <nav class="navbar navbar-dark bg-dark">
     <div class="container-fluid">
-      <a class="navbar-brand" href="{% if user.is_authenticated %}{% url 'dashboard' %}{% else %}{% url 'login' %}{% endif %}">MaintaTex</a>
+      <a class="navbar-brand" href="{% if user.is_authenticated %}{% url 'core:dashboard' %}{% else %}{% url 'core:login' %}{% endif %}">MaintaTex</a>
       {% if user.is_authenticated %}
       <div class="d-flex align-items-center">
         <span class="navbar-text text-white me-3">
           {{ user.get_full_name|default:user.username }}
-          <span class="badge bg-secondary">{% if user.is_superuser %}Administrator{% else %}{{ user.profile.get_role_display }}{% endif %}</span>
+          <span class="badge bg-secondary">{% if user.is_superuser %}Administrator{% else %}{% with profile=user.profile %}{{ profile.get_role_display }}{% endwith %}{% endif %}</span>
         </span>
-        <form method="post" action="{% url 'logout' %}">
+        <form method="post" action="{% url 'core:logout' %}">
           {% csrf_token %}
           <button type="submit" class="btn btn-outline-light btn-sm">Logout</button>
         </form>
@@ -31,38 +31,42 @@
   <div class="container-fluid">
     <div class="row">
 
-      {% if user.is_authenticated and user.is_superuser or user.is_authenticated and user.profile.role %}
-      {% with current=request.resolver_match.url_name %}
-      <div class="col-md-2 sidebar p-3">
-        <ul class="nav flex-column">
-          <li class="nav-item"><a class="nav-link {% if current == 'dashboard' %}active{% endif %}" href="{% url 'dashboard' %}">Dashboard</a></li>
+      {% if user.is_authenticated %}
+        {% if user.is_superuser or user.profile.role %}
+          {% with current=request.resolver_match.url_name %}
+          <div class="col-md-2 sidebar p-3">
+            <ul class="nav flex-column">
+              <li class="nav-item"><a class="nav-link {% if current == 'dashboard' %}active{% endif %}" href="{% url 'core:dashboard' %}">Dashboard</a></li>
 
-          {% if user.is_superuser %}
-          <li class="nav-item"><a class="nav-link {% if current == 'user_list' %}active{% endif %}" href="{% url 'user_list' %}">Users</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'machine_list' %}">Machines</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'breakdown_list' %}">Breakdowns</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'intervention_list' %}">Interventions</a></li>
+              {% if user.is_superuser %}
+              <li class="nav-item"><a class="nav-link {% if current == 'user_list' %}active{% endif %}" href="{% url 'core:user_list' %}">Users</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'core:machine_list' %}">Machines</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'core:breakdown_list' %}">Breakdowns</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'core:intervention_list' %}">Interventions</a></li>
 
-          {% elif user.profile.role == 'production_manager' %}
-          <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'machine_list' %}">Machines</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'breakdown_add' %}active{% endif %}" href="{% url 'breakdown_add' %}">Report a breakdown</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'breakdown_list' %}">My breakdowns</a></li>
+              {% elif user.profile.role == 'production_manager' %}
+              <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'core:machine_list' %}">Machines</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'breakdown_add' %}active{% endif %}" href="{% url 'core:breakdown_add' %}">Report a breakdown</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'core:breakdown_list' %}">My breakdowns</a></li>
 
-          {% elif user.profile.role == 'maintenance_manager' %}
-          <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'machine_list' %}">Machines</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'breakdown_list' %}">Breakdowns</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'intervention_list' %}">Interventions</a></li>
-          <li class="nav-item"><a class="nav-link {% if current == 'intervention_add' %}active{% endif %}" href="{% url 'intervention_add' %}">New intervention</a></li>
+              {% elif user.profile.role == 'maintenance_manager' %}
+              <li class="nav-item"><a class="nav-link {% if current == 'machine_list' %}active{% endif %}" href="{% url 'core:machine_list' %}">Machines</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'breakdown_list' %}active{% endif %}" href="{% url 'core:breakdown_list' %}">Breakdowns</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'core:intervention_list' %}">Interventions</a></li>
+              <li class="nav-item"><a class="nav-link {% if current == 'intervention_add' %}active{% endif %}" href="{% url 'core:intervention_add' %}">New intervention</a></li>
 
-          {% elif user.profile.role == 'technician' %}
-          <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'intervention_list' %}">My interventions</a></li>
-          {% endif %}
-        </ul>
-      </div>
-      {% endwith %}
-      <main class="col-md-10 p-4">
+              {% elif user.profile.role == 'technician' %}
+              <li class="nav-item"><a class="nav-link {% if current == 'intervention_list' %}active{% endif %}" href="{% url 'core:intervention_list' %}">My interventions</a></li>
+              {% endif %}
+            </ul>
+          </div>
+          {% endwith %}
+          <main class="col-md-10 p-4">
+        {% else %}
+          <main class="col-12 p-4">
+        {% endif %}
       {% else %}
-      <main class="col-12 p-4">
+        <main class="col-12 p-4">
       {% endif %}
 
         {% for message in messages %}

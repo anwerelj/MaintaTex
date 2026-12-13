@@ -1,16 +1,629 @@
-from functools import wraps
-
 from django.contrib import messages
 from django.contrib.auth import logout
-from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import User
-from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.http import Http404
+from django.shortcuts import redirect
+from django.urls import reverse_lazy
+from django.views import View
+from django.views.generic import ListView, TemplateView, FormView, CreateView, UpdateView, DeleteView
+from mongoengine.errors import DoesNotExist, ValidationError
 
-from .forms import (BreakdownForm, InterventionForm, MachineForm, ReportBreakdownForm,
-                    SignUpForm, TechnicianInterventionForm, UserForm)
-from .models import Breakdown, Intervention, Machine, Profile, get_user_role
+from .forms import (
+    BreakdownForm, InterventionForm, MachineForm, ReportBreakdownForm,
+    SignUpForm, TechnicianInterventionForm, UserForm
+)
+from .models import Breakdown, Intervention, Machine, Profile
 
+
+class HomeView(TemplateView):
+    template_name = 'common/home.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['users_count'] = User.objects.count()
+        context['machines_count'] = Machine.objects.count()
+        context['breakdowns_count'] = Breakdown.objects.count()
+        context['interventions_count'] = Intervention.objects.count()
+        return context
+
+
+class DashboardView(LoginRequiredMixin, TemplateView):
+    def get_template_names(self):
+        role = get_user_role(self.request.user)
+        if role is None:
+            messages.error(self.request, 'Your account has no role. Please contact the administrator.')
+            logout(self.request)
+            return 'registration/login.html'
+        return [f'{role}/dashboard.html']
+
+    def get_context_data(self, **kwargs):
+        context = {}
+        role = get_user_role(self.request.user)
+        if role == 'administrator':
+            context = {
+                'users_count': User.objects.count(),
+                'machines_count': Machine.objects.count(),
+                'breakdowns_count': Breakdown.objects.count(),
+                'interventions_count': Intervention.objects.count(),
+                'recent_breakdowns': list(Breakdown.objects[:5]),
+            }
+        elif role == 'production_manager':
+            my_breakdowns = Breakdown.objects(reported_by_user_id=self.request.user.username)
+            context = {
+                'operational_count': Machine.objects(status='operational').count(),
+                'broken_count': Machine.objects(status='broken').count(),
+                'maintenance_count': Machine.objects(status='under_maintenance').count(),
+                'my_breakdowns_count': my_breakdowns.count(),
+                'recent_breakdowns': list(my_breakdowns[:5]),
+            }
+        elif role == 'maintenance_manager':
+            context = {
+                'reported_count': Breakdown.objects(status='reported').count(),
+                'pending_count': Intervention.objects(status='pending').count(),
+                'in_progress_count': Intervention.objects(status='in_progress').count(),
+                'completed_count': Intervention.objects(status='completed').count(),
+                'new_breakdowns': list(Breakdown.objects(status='reported')[:5]),
+            }
+        elif role == 'technician':
+            my_interventions = list(Intervention.objects(technician_user_id=self.request.user.username))
+            context = {
+                'pending_count': len([i for i in my_interventions if i.status == 'pending']),
+                'in_progress_count': len([i for i in my_interventions if i.status == 'in_progress']),
+                'completed_count': len([i for i in my_interventions if i.status == 'completed']),
+                'recent_interventions': my_interventions[:5],
+            }
+        return context
+
+
+class SignUpView(FormView):
+    template_name = 'registration/signup.html'
+    form_class = SignUpForm
+    success_url = reverse_lazy('core:login')
+
+    def form_valid(self, form):
+        form.save()
+        messages.success(
+            self.request,
+            'Account created. You can log in now.',
+        )
+        return super().form_valid(form)
+
+
+class ObjectMixin:
+    """Mixin to get an object by ID with proper error handling."""
+
+    def get_object(self):
+        model_class = self.model
+        try:
+            return model_class.objects.get(id=self.kwargs['pk'])
+        except DoesNotExist:
+            raise Http404("Not found")
+
+
+class ProfileObjectMixin:
+    """Mixin to get Profile by user_id."""
+
+    def get_profile(self, user_id):
+        try:
+            return Profile.objects.get(user_id=user_id)
+        except DoesNotExist:
+            raise Http404("Profile not found")
+
+
+def get_user_role(user):
+    if not user.is_authenticated:
+        return None
+    if user.is_superuser:
+        return 'administrator'
+    try:
+        profile = Profile.objects.get(user_id=user.username)
+        return profile.role
+    except DoesNotExist:
+        return None
+
+
+class RoleRequiredMixin:
+    """Mixin to restrict access based on roles."""
+
+    role = None
+
+    def dispatch(self, request, *args, **kwargs):
+        role = get_user_role(request.user)
+        if role is None:
+            messages.error(request, 'Your account has no role. Please contact the administrator.')
+            logout(request)
+            return redirect('core:login')
+        if role not in self.allowed_roles:
+            messages.error(request, 'You are not allowed to access this page.')
+            return redirect('core:dashboard')
+        return super().dispatch(request, *args, **kwargs)
+
+
+class UserListView(RoleRequiredMixin, LoginRequiredMixin, ListView):
+    template_name = 'administrator/user_list.html'
+    context_object_name = 'users'
+    model = User
+    allowed_roles = ['administrator']
+
+    def get_queryset(self):
+        return User.objects.order_by('username')
+
+
+class UserCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = UserForm
+    success_url = reverse_lazy('core:user_list')
+    allowed_roles = ['administrator']
+
+    def form_valid(self, form):
+        form.save()
+        messages.success(self.request, 'User account created successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['title'] = 'Add a user'
+        context['cancel_url'] = 'core:user_list'
+        return context
+
+
+class UserUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = UserForm
+    success_url = reverse_lazy('core:user_list')
+    allowed_roles = ['administrator']
+
+    def get_object(self):
+        try:
+            return User.objects.get(id=self.kwargs['pk'])
+        except User.DoesNotExist:
+            raise Http404("User not found")
+
+    def get_initial(self):
+        user = self.get_object()
+        initial = super().get_initial()
+        initial['username'] = user.username
+        initial['first_name'] = user.first_name
+        initial['last_name'] = user.last_name
+        initial['email'] = user.email
+        initial['is_active'] = user.is_active
+        try:
+            profile = Profile.objects.get(user_id=user.username)
+            initial['role'] = profile.role
+            initial['phone_number'] = profile.phone_number
+        except Profile.DoesNotExist:
+            pass
+        return initial
+
+    def form_valid(self, form):
+        form.save()
+        messages.success(self.request, 'User account updated successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.get_object()
+        context['title'] = f'Edit user: {user.username}'
+        context['cancel_url'] = 'core:user_list'
+        return context
+
+
+class UserDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
+    template_name = 'common/confirm_delete.html'
+    allowed_roles = ['administrator']
+
+    def get_object(self):
+        try:
+            return User.objects.get(id=self.kwargs['pk'])
+        except User.DoesNotExist:
+            raise Http404("User not found")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        user = self.get_object()
+        if user == self.request.user:
+            messages.error(self.request, 'You cannot delete your own account.')
+            return redirect('core:user_list')
+        context['object_name'] = f'the user "{user.username}"'
+        context['cancel_url'] = 'core:user_list'
+        return context
+
+    def post(self, request, *args, **kwargs):
+        user = self.get_object()
+        if user == request.user:
+            messages.error(request, 'You cannot delete your own account.')
+            return redirect('core:user_list')
+        user.delete()
+        messages.success(request, 'User account deleted.')
+        return redirect('core:user_list')
+
+
+class MachineListView(RoleRequiredMixin, LoginRequiredMixin, ListView):
+    template_name = None
+    context_object_name = 'machines'
+    model = Machine
+    allowed_roles = ['administrator', 'production_manager', 'maintenance_manager']
+
+    def get_template_names(self):
+        role = get_user_role(self.request.user)
+        return [f'{role}/machine_list.html']
+
+    def get_queryset(self):
+        return Machine.objects.all()
+
+
+class MachineCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = MachineForm
+    success_url = reverse_lazy('core:machine_list')
+    allowed_roles = ['administrator']
+
+    def form_valid(self, form):
+        form.save()
+        messages.success(self.request, 'Machine added successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['title'] = 'Add a machine'
+        context['cancel_url'] = 'core:machine_list'
+        return context
+
+
+class MachineUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = MachineForm
+    success_url = reverse_lazy('core:machine_list')
+    allowed_roles = ['administrator']
+
+    def get_object(self):
+        try:
+            return Machine.objects.get(id=self.kwargs['pk'])
+        except DoesNotExist:
+            raise Http404("Machine not found")
+
+    def get_initial(self):
+        machine = self.get_object()
+        return {
+            'name': machine.name,
+            'code': machine.code,
+            'machine_type': machine.machine_type,
+            'location': machine.location,
+            'status': machine.status,
+        }
+
+    def form_valid(self, form):
+        machine = self.get_object()
+        machine.name = form.cleaned_data['name']
+        machine.code = form.cleaned_data['code'].strip().upper()
+        machine.machine_type = form.cleaned_data['machine_type']
+        machine.location = form.cleaned_data['location']
+        machine.status = form.cleaned_data['status']
+        machine.save()
+        messages.success(self.request, 'Machine updated successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        machine = self.get_object()
+        context['title'] = f'Edit machine: {machine.name}'
+        context['cancel_url'] = 'core:machine_list'
+        return context
+
+
+class MachineDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
+    template_name = 'common/confirm_delete.html'
+    allowed_roles = ['administrator']
+
+    def get_object(self):
+        try:
+            return Machine.objects.get(id=self.kwargs['pk'])
+        except DoesNotExist:
+            raise Http404("Machine not found")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        machine = self.get_object()
+        context['object_name'] = f'the machine "{machine.name}" (its breakdowns and interventions will also be deleted)'
+        context['cancel_url'] = 'core:machine_list'
+        return context
+
+    def post(self, request, *args, **kwargs):
+        machine = self.get_object()
+        machine.delete()
+        messages.success(request, 'Machine deleted.')
+        return redirect('core:machine_list')
+
+
+class BreakdownListView(RoleRequiredMixin, LoginRequiredMixin, ListView):
+    template_name = None
+    context_object_name = 'breakdowns'
+    model = Breakdown
+    allowed_roles = ['administrator', 'production_manager', 'maintenance_manager']
+
+    def get_template_names(self):
+        role = get_user_role(self.request.user)
+        return [f'{role}/breakdown_list.html']
+
+    def get_queryset(self):
+        role = get_user_role(self.request.user)
+        if role == 'production_manager':
+            return Breakdown.objects(reported_by_user_id=self.request.user.username)
+        return Breakdown.objects.all()
+
+
+class BreakdownCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = None
+    success_url = reverse_lazy('core:breakdown_list')
+    allowed_roles = ['administrator', 'production_manager']
+
+    def get_form_class(self):
+        role = get_user_role(self.request.user)
+        if role == 'administrator':
+            return BreakdownForm
+        return ReportBreakdownForm
+
+    def form_valid(self, form):
+        breakdown = form.save(commit=False)
+        breakdown.reported_by_user_id = self.request.user.username
+        breakdown.save()
+        machine = breakdown.machine
+        if machine.status == 'operational':
+            machine.status = 'broken'
+            machine.save()
+        messages.success(self.request, 'Breakdown reported successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['title'] = 'Report a breakdown'
+        context['cancel_url'] = 'core:breakdown_list'
+        return context
+
+
+class BreakdownUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = None
+    success_url = reverse_lazy('core:breakdown_list')
+    allowed_roles = ['administrator', 'production_manager']
+
+    def get_form_class(self):
+        role = get_user_role(self.request.user)
+        if role == 'administrator':
+            return BreakdownForm
+        return ReportBreakdownForm
+
+    def get_editable_breakdowns(self):
+        if get_user_role(self.request.user) == 'production_manager':
+            return Breakdown.objects(reported_by_user_id=self.request.user.username)
+        return Breakdown.objects.all()
+
+    def get_object(self):
+        return self.get_editable_breakdowns().get(id=self.kwargs['pk'])
+
+    def get_initial(self):
+        breakdown = self.get_object()
+        return {
+            'machine': breakdown.machine,
+            'category': breakdown.category,
+            'description': breakdown.description,
+            'breakdown_date': breakdown.breakdown_date,
+            'priority': breakdown.priority,
+            'status': getattr(breakdown, 'status', None),
+        }
+
+    def form_valid(self, form):
+        breakdown = self.get_object()
+        breakdown.category = form.cleaned_data['category']
+        breakdown.description = form.cleaned_data['description']
+        breakdown.breakdown_date = form.cleaned_data['breakdown_date']
+        breakdown.priority = form.cleaned_data['priority']
+        if hasattr(breakdown, 'status') and 'status' in form.cleaned_data:
+            breakdown.status = form.cleaned_data['status']
+        breakdown.save()
+        messages.success(self.request, 'Breakdown updated successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        breakdown = self.get_object()
+        context['title'] = f'Edit breakdown #{breakdown.id}'
+        context['cancel_url'] = 'core:breakdown_list'
+        return context
+
+
+class BreakdownDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
+    template_name = 'common/confirm_delete.html'
+    allowed_roles = ['administrator', 'production_manager']
+
+    def get_editable_breakdowns(self):
+        if get_user_role(self.request.user) == 'production_manager':
+            return Breakdown.objects(reported_by_user_id=self.request.user.username)
+        return Breakdown.objects.all()
+
+    def get_object(self):
+        return self.get_editable_breakdowns().get(id=self.kwargs['pk'])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        breakdown = self.get_object()
+        context['object_name'] = f'breakdown #{breakdown.id} (its interventions will also be deleted)'
+        context['cancel_url'] = 'core:breakdown_list'
+        return context
+
+    def post(self, request, *args, **kwargs):
+        breakdown = self.get_object()
+        breakdown.delete()
+        messages.success(request, 'Breakdown deleted.')
+        return redirect('core:breakdown_list')
+
+
+class InterventionListView(RoleRequiredMixin, LoginRequiredMixin, ListView):
+    template_name = None
+    context_object_name = 'interventions'
+    model = Intervention
+    allowed_roles = ['administrator', 'maintenance_manager', 'technician']
+
+    def get_template_names(self):
+        role = get_user_role(self.request.user)
+        return [f'{role}/intervention_list.html']
+
+    def get_queryset(self):
+        role = get_user_role(self.request.user)
+        if role == 'technician':
+            return Intervention.objects(technician_user_id=self.request.user.username)
+        return Intervention.objects.all()
+
+
+class InterventionCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = InterventionForm
+    success_url = reverse_lazy('core:intervention_list')
+    allowed_roles = ['maintenance_manager']
+
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        initial = {}
+        if self.request.GET.get('breakdown'):
+            initial['breakdown'] = self.request.GET['breakdown']
+        form.initial = initial
+        return form
+
+    def form_valid(self, form):
+        intervention = form.save()
+        update_statuses_after_intervention(intervention)
+        messages.success(self.request, 'Intervention created successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['title'] = 'Create an intervention'
+        context['cancel_url'] = 'core:intervention_list'
+        return context
+
+
+class InterventionUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = InterventionForm
+    success_url = reverse_lazy('core:intervention_list')
+    allowed_roles = ['maintenance_manager']
+
+    def get_object(self):
+        try:
+            return Intervention.objects.get(id=self.kwargs['pk'])
+        except DoesNotExist:
+            raise Http404("Intervention not found")
+
+    def get_initial(self):
+        intervention = self.get_object()
+        return {
+            'breakdown': intervention.breakdown,
+            'technician': intervention.technician_user_id,
+            'intervention_date': intervention.intervention_date,
+            'status': intervention.status,
+            'diagnosis': intervention.diagnosis,
+            'repair_description': intervention.repair_description,
+        }
+
+    def form_valid(self, form):
+        intervention = self.get_object()
+        intervention.breakdown = form.cleaned_data['breakdown']
+        intervention.technician_user_id = form.cleaned_data['technician'].username
+        intervention.intervention_date = form.cleaned_data['intervention_date']
+        intervention.status = form.cleaned_data['status']
+        intervention.diagnosis = form.cleaned_data['diagnosis']
+        intervention.repair_description = form.cleaned_data['repair_description']
+        intervention.save()
+        update_statuses_after_intervention(intervention)
+        messages.success(self.request, 'Intervention updated successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        intervention = self.get_object()
+        context['title'] = f'Edit intervention #{intervention.id}'
+        context['cancel_url'] = 'core:intervention_list'
+        return context
+
+
+class InterventionDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
+    template_name = 'common/confirm_delete.html'
+    allowed_roles = ['maintenance_manager']
+
+    def get_object(self):
+        try:
+            return Intervention.objects.get(id=self.kwargs['pk'])
+        except DoesNotExist:
+            raise Http404("Intervention not found")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        intervention = self.get_object()
+        context['object_name'] = f'intervention #{intervention.id}'
+        context['cancel_url'] = 'core:intervention_list'
+        return context
+
+    def post(self, request, *args, **kwargs):
+        intervention = self.get_object()
+        intervention.delete()
+        messages.success(request, 'Intervention deleted.')
+        return redirect('core:intervention_list')
+
+
+class InterventionDetailView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
+    template_name = 'technician/intervention_detail.html'
+    allowed_roles = ['technician']
+
+    def get_object(self):
+        try:
+            return Intervention.objects.get(id=self.kwargs['pk'], technician_user_id=self.request.user.username)
+        except DoesNotExist:
+            raise Http404("Intervention not found")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['intervention'] = self.get_object()
+        return context
+
+
+class InterventionUpdateStatusView(RoleRequiredMixin, LoginRequiredMixin, FormView):
+    template_name = 'common/form.html'
+    form_class = TechnicianInterventionForm
+    success_url = reverse_lazy('core:intervention_detail')
+    allowed_roles = ['technician']
+
+    def get_object(self):
+        try:
+            return Intervention.objects.get(id=self.kwargs['pk'], technician_user_id=self.request.user.username)
+        except DoesNotExist:
+            raise Http404("Intervention not found")
+
+    def get_initial(self):
+        intervention = self.get_object()
+        return {
+            'status': intervention.status,
+            'diagnosis': intervention.diagnosis,
+            'repair_description': intervention.repair_description,
+        }
+
+    def form_valid(self, form):
+        intervention = self.get_object()
+        intervention.status = form.cleaned_data['status']
+        intervention.diagnosis = form.cleaned_data['diagnosis']
+        intervention.repair_description = form.cleaned_data['repair_description']
+        intervention.save()
+        update_statuses_after_intervention(intervention)
+        messages.success(self.request, 'Intervention updated successfully.')
+        return super().form_valid(form)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        intervention = self.get_object()
+        context['title'] = f'Update intervention #{intervention.id}'
+        context['cancel_url'] = 'core:intervention_list'
+        return context
 
 
 def update_statuses_after_intervention(intervention):
@@ -24,314 +637,3 @@ def update_statuses_after_intervention(intervention):
         machine.status = 'under_maintenance'
     breakdown.save()
     machine.save()
-
-
-def home(request):
-    if request.user.is_authenticated:
-        return redirect('dashboard')
-    return redirect('login')
-
-
-@login_required
-def dashboard(request):
-    role = get_user_role(request.user)
-    if role is None:
-        messages.error(request, 'Your account has no role. Please contact the administrator.')
-        logout(request)
-        return redirect('login')
-    context = {}
-    if role == 'administrator':
-        context = {
-            'users_count': User.objects.count(),
-            'machines_count': Machine.objects.count(),
-            'breakdowns_count': Breakdown.objects.count(),
-            'interventions_count': Intervention.objects.count(),
-            'recent_breakdowns': Breakdown.objects.select_related('machine')[:5],
-        }
-    elif role == 'production_manager':
-        my_breakdowns = Breakdown.objects.filter(reported_by=request.user)
-        context = {
-            'operational_count': Machine.objects.filter(status='operational').count(),
-            'broken_count': Machine.objects.filter(status='broken').count(),
-            'maintenance_count': Machine.objects.filter(status='under_maintenance').count(),
-            'my_breakdowns_count': my_breakdowns.count(),
-            'recent_breakdowns': my_breakdowns.select_related('machine')[:5],
-        }
-    elif role == 'maintenance_manager':
-        context = {
-            'reported_count': Breakdown.objects.filter(status='reported').count(),
-            'pending_count': Intervention.objects.filter(status='pending').count(),
-            'in_progress_count': Intervention.objects.filter(status='in_progress').count(),
-            'completed_count': Intervention.objects.filter(status='completed').count(),
-            'new_breakdowns': Breakdown.objects.filter(status='reported').select_related('machine')[:5],
-        }
-    elif role == 'technician':
-        my_interventions = Intervention.objects.filter(technician=request.user)
-        context = {
-            'pending_count': my_interventions.filter(status='pending').count(),
-            'in_progress_count': my_interventions.filter(status='in_progress').count(),
-            'completed_count': my_interventions.filter(status='completed').count(),
-            'recent_interventions': my_interventions.select_related('breakdown__machine')[:5],
-        }
-
-    return render(request, f'{role}/dashboard.html', context)
-
-
-def signup(request):
-    if request.user.is_authenticated:
-        return redirect('dashboard')
-    form = SignUpForm(request.POST or None)
-    if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(
-            request,
-            'Account created. You can log in now.',
-        )
-        return redirect('login')
-    return render(request, 'registration/signup.html', {'form': form})
-
-
-def role_required(*allowed_roles):
-    def decorator(view_function):
-        @login_required
-        @wraps(view_function)
-        def wrapper(request, *args, **kwargs):
-            if get_user_role(request.user) in allowed_roles:
-                return view_function(request, *args, **kwargs)
-            messages.error(request, 'You are not allowed to access this page.')
-            return redirect('dashboard')
-
-        return wrapper
-
-    return decorator
-
-
-@role_required('administrator')
-def user_list(request):
-    users = User.objects.select_related('profile').order_by('username')
-    return render(request, 'administrator/user_list.html', {'users': users})
-
-
-@role_required('administrator')
-def user_add(request):
-    form = UserForm(request.POST or None)
-    if request.method == 'POST':
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'User account created successfully.')
-            return redirect('user_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': 'Add a user',
-                                         'cancel_url': 'user_list'})
-
-@role_required('administrator')
-def user_edit(request, pk):
-    user = get_object_or_404(User, pk=pk)
-    form = UserForm(request.POST or None, instance=user)
-    if request.method == 'POST':
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'User account updated successfully.')
-            return redirect('user_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': f'Edit user: {user.username}',
-                                         'cancel_url': 'user_list'})
-
-
-@role_required('administrator')
-def user_delete(request, pk):
-    user = get_object_or_404(User, pk=pk)
-    if user == request.user:
-        messages.error(request, 'You cannot delete your own account.')
-        return redirect('user_list')
-    if request.method == 'POST':
-        user.delete()
-        messages.success(request, 'User account deleted.')
-        return redirect('user_list')
-    return render(request, 'common/confirm_delete.html', {'object_name': f'the user "{user.username}"',
-                                                   'cancel_url': 'user_list'})
-
-
-@role_required('administrator', 'production_manager', 'maintenance_manager')
-def machine_list(request):
-    role = get_user_role(request.user)
-    machines = Machine.objects.all()
-    return render(request, f'{role}/machine_list.html', {'machines': machines})
-
-
-@role_required('administrator')
-def machine_add(request):
-    form = MachineForm(request.POST or None)
-    if request.method == 'POST':
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Machine added successfully.')
-            return redirect('machine_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': 'Add a machine',
-                                         'cancel_url': 'machine_list'})
-
-
-@role_required('administrator')
-def machine_edit(request, pk):
-    machine = get_object_or_404(Machine, pk=pk)
-    form = MachineForm(request.POST or None, instance=machine)
-    if request.method == 'POST':
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Machine updated successfully.')
-            return redirect('machine_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': f'Edit machine: {machine.name}',
-                                         'cancel_url': 'machine_list'})
-
-
-@role_required('administrator')
-def machine_delete(request, pk):
-    machine = get_object_or_404(Machine, pk=pk)
-    if request.method == 'POST':
-        machine.delete()
-        messages.success(request, 'Machine deleted.')
-        return redirect('machine_list')
-    return render(request, 'common/confirm_delete.html', {
-        'object_name': f'the machine "{machine.name}" (its breakdowns and interventions will also be deleted)',
-        'cancel_url': 'machine_list'})
-
-
-@role_required('administrator', 'production_manager', 'maintenance_manager')
-def breakdown_list(request):
-    role = get_user_role(request.user)
-    breakdowns = Breakdown.objects.select_related('machine', 'reported_by')
-    if role == 'production_manager':
-        breakdowns = breakdowns.filter(reported_by=request.user)
-    return render(request, f'{role}/breakdown_list.html', {'breakdowns': breakdowns})
-
-
-@role_required('administrator', 'production_manager')
-def breakdown_add(request):
-    role = get_user_role(request.user)
-    form_class = BreakdownForm if role == 'administrator' else ReportBreakdownForm
-    form = form_class(request.POST or None)
-    if request.method == 'POST':
-        if form.is_valid():
-            breakdown = form.save(commit=False)
-            breakdown.reported_by = request.user
-            breakdown.save()
-            machine = breakdown.machine
-            if machine.status == 'operational':
-                machine.status = 'broken'
-                machine.save()
-            messages.success(request, 'Breakdown reported successfully.')
-            return redirect('breakdown_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': 'Report a breakdown',
-                                         'cancel_url': 'breakdown_list'})
-
-
-def get_editable_breakdown(request, pk):
-    breakdowns = Breakdown.objects.all()
-    if get_user_role(request.user) == 'production_manager':
-        breakdowns = breakdowns.filter(reported_by=request.user)
-    return get_object_or_404(breakdowns, pk=pk)
-
-
-@role_required('administrator', 'production_manager')
-def breakdown_edit(request, pk):
-    breakdown = get_editable_breakdown(request, pk)
-    form_class = BreakdownForm if get_user_role(request.user) == 'administrator' else ReportBreakdownForm
-    form = form_class(request.POST or None, instance=breakdown)
-    if request.method == 'POST':
-        if form.is_valid():
-            form.save()
-            messages.success(request, 'Breakdown updated successfully.')
-            return redirect('breakdown_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': f'Edit breakdown #{breakdown.id}',
-                                         'cancel_url': 'breakdown_list'})
-
-
-@role_required('administrator', 'production_manager')
-def breakdown_delete(request, pk):
-    breakdown = get_editable_breakdown(request, pk)
-    if request.method == 'POST':
-        breakdown.delete()
-        messages.success(request, 'Breakdown deleted.')
-        return redirect('breakdown_list')
-    return render(request, 'common/confirm_delete.html', {
-        'object_name': f'breakdown #{breakdown.id} (its interventions will also be deleted)',
-        'cancel_url': 'breakdown_list'})
-
-
-@role_required('administrator', 'maintenance_manager', 'technician')
-def intervention_list(request):
-    role = get_user_role(request.user)
-    interventions = Intervention.objects.select_related('breakdown__machine', 'technician')
-    if role == 'technician':
-        interventions = interventions.filter(technician=request.user)
-    return render(request, f'{role}/intervention_list.html', {'interventions': interventions})
-
-
-@role_required('maintenance_manager')
-def intervention_add(request):
-    initial = {}
-    if request.GET.get('breakdown'):
-        initial['breakdown'] = request.GET['breakdown']
-    form = InterventionForm(request.POST or None, initial=initial)
-    if request.method == 'POST':
-        if form.is_valid():
-            intervention = form.save()
-            update_statuses_after_intervention(intervention)
-            messages.success(request, 'Intervention created successfully.')
-            return redirect('intervention_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': 'Create an intervention',
-                                         'cancel_url': 'intervention_list'})
-
-
-@role_required('maintenance_manager')
-def intervention_edit(request, pk):
-    intervention = get_object_or_404(Intervention, pk=pk)
-    form = InterventionForm(request.POST or None, instance=intervention)
-    if request.method == 'POST':
-        if form.is_valid():
-            intervention = form.save()
-            update_statuses_after_intervention(intervention)
-            messages.success(request, 'Intervention updated successfully.')
-            return redirect('intervention_list')
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': f'Edit intervention #{intervention.id}',
-                                         'cancel_url': 'intervention_list'})
-
-
-@role_required('maintenance_manager')
-def intervention_delete(request, pk):
-    intervention = get_object_or_404(Intervention, pk=pk)
-    if request.method == 'POST':
-        intervention.delete()
-        messages.success(request, 'Intervention deleted.')
-        return redirect('intervention_list')
-    return render(request, 'common/confirm_delete.html', {
-        'object_name': f'intervention #{intervention.id}',
-        'cancel_url': 'intervention_list'})
-
-
-@role_required('technician')
-def intervention_detail(request, pk):
-    intervention = get_object_or_404(Intervention, pk=pk, technician=request.user)
-    return render(request, 'technician/intervention_detail.html', {'intervention': intervention})
-
-
-@role_required('technician')
-def intervention_update(request, pk):
-    """The technician updates the status, the diagnosis and the repair description."""
-    intervention = get_object_or_404(Intervention, pk=pk, technician=request.user)
-    form = TechnicianInterventionForm(request.POST or None, instance=intervention)
-    if request.method == 'POST':
-        if form.is_valid():
-            intervention = form.save()
-            update_statuses_after_intervention(intervention)
-            messages.success(request, 'Intervention updated successfully.')
-            return redirect('intervention_detail', pk=intervention.pk)
-        messages.error(request, 'Please correct the errors below.')
-    return render(request, 'common/form.html', {'form': form, 'title': f'Update intervention #{intervention.id}',
-                                         'cancel_url': 'intervention_list'})

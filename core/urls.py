@@ -4,8 +4,10 @@ from django.urls import path
 from . import views
 from .forms import LoginForm
 
+app_name = 'core'
+
 urlpatterns = [
-    path('', views.home, name='home'),
+    path('', views.HomeView.as_view(), name='home'),
     path(
         'login/',
         auth_views.LoginView.as_view(
@@ -14,29 +16,29 @@ urlpatterns = [
         ),
         name='login',
     ),
-    path('signup/', views.signup, name='signup'),
+    path('signup/', views.SignUpView.as_view(), name='signup'),
     path('logout/', auth_views.LogoutView.as_view(), name='logout'),
-    path('dashboard/', views.dashboard, name='dashboard'),
+    path('dashboard/', views.DashboardView.as_view(), name='dashboard'),
 
-    path('users/', views.user_list, name='user_list'),
-    path('users/add/', views.user_add, name='user_add'),
-    path('users/<int:pk>/edit/', views.user_edit, name='user_edit'),
-    path('users/<int:pk>/delete/', views.user_delete, name='user_delete'),
+    path('users/', views.UserListView.as_view(), name='user_list'),
+    path('users/add/', views.UserCreateView.as_view(), name='user_add'),
+    path('users/<str:pk>/edit/', views.UserUpdateView.as_view(), name='user_edit'),
+    path('users/<str:pk>/delete/', views.UserDeleteView.as_view(), name='user_delete'),
 
-    path('machines/', views.machine_list, name='machine_list'),
-    path('machines/add/', views.machine_add, name='machine_add'),
-    path('machines/<int:pk>/edit/', views.machine_edit, name='machine_edit'),
-    path('machines/<int:pk>/delete/', views.machine_delete, name='machine_delete'),
+    path('machines/', views.MachineListView.as_view(), name='machine_list'),
+    path('machines/add/', views.MachineCreateView.as_view(), name='machine_add'),
+    path('machines/<str:pk>/edit/', views.MachineUpdateView.as_view(), name='machine_edit'),
+    path('machines/<str:pk>/delete/', views.MachineDeleteView.as_view(), name='machine_delete'),
 
-    path('breakdowns/', views.breakdown_list, name='breakdown_list'),
-    path('breakdowns/add/', views.breakdown_add, name='breakdown_add'),
-    path('breakdowns/<int:pk>/edit/', views.breakdown_edit, name='breakdown_edit'),
-    path('breakdowns/<int:pk>/delete/', views.breakdown_delete, name='breakdown_delete'),
+    path('breakdowns/', views.BreakdownListView.as_view(), name='breakdown_list'),
+    path('breakdowns/add/', views.BreakdownCreateView.as_view(), name='breakdown_add'),
+    path('breakdowns/<str:pk>/edit/', views.BreakdownUpdateView.as_view(), name='breakdown_edit'),
+    path('breakdowns/<str:pk>/delete/', views.BreakdownDeleteView.as_view(), name='breakdown_delete'),
 
-    path('interventions/', views.intervention_list, name='intervention_list'),
-    path('interventions/add/', views.intervention_add, name='intervention_add'),
-    path('interventions/<int:pk>/', views.intervention_detail, name='intervention_detail'),
-    path('interventions/<int:pk>/edit/', views.intervention_edit, name='intervention_edit'),
-    path('interventions/<int:pk>/update/', views.intervention_update, name='intervention_update'),
-    path('interventions/<int:pk>/delete/', views.intervention_delete, name='intervention_delete'),
+    path('interventions/', views.InterventionListView.as_view(), name='intervention_list'),
+    path('interventions/add/', views.InterventionCreateView.as_view(), name='intervention_add'),
+    path('interventions/<str:pk>/', views.InterventionDetailView.as_view(), name='intervention_detail'),
+    path('interventions/<str:pk>/edit/', views.InterventionUpdateView.as_view(), name='intervention_edit'),
+    path('interventions/<str:pk>/update/', views.InterventionUpdateStatusView.as_view(), name='intervention_update'),
+    path('interventions/<str:pk>/delete/', views.InterventionDeleteView.as_view(), name='intervention_delete'),
 ]

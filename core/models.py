@@ -1,10 +1,13 @@
-from datetime import date
+from datetime import datetime
 
 from django.contrib.auth.models import User
-from django.db import models
+from mongoengine import Document, StringField, DateTimeField, ReferenceField, CASCADE
 
 
-class Profile(models.Model):
+class Profile(Document):
+    """Profile document - linked to Django User via username."""
+    meta = {'collection': 'profiles'}
+
     SIGNUP_ROLE_CHOICES = [
         ('production_manager', 'Production Manager'),
         ('maintenance_manager', 'Maintenance Manager'),
@@ -15,40 +18,29 @@ class Profile(models.Model):
         *SIGNUP_ROLE_CHOICES,
     ]
 
-    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
-    role = models.CharField(max_length=30, choices=ROLE_CHOICES)
-    phone_number = models.CharField(max_length=30, blank=True)
+    user_id = StringField(required=True, unique_with='role')  # Stores Django User username
+    role = StringField(max_length=30, choices=ROLE_CHOICES)
+    phone_number = StringField(max_length=30, default='')
 
     def __str__(self):
-        return f"{self.user.username} ({self.get_role_display()})"
+        return f"{self.user_id} ({self.get_role_display()})"
 
 
-def get_user_role(user):
-    if not user.is_authenticated:
-        return None
-    if user.is_superuser:
-        return 'administrator'
-    profile = getattr(user, 'profile', None)
-    if profile is None:
-        return None
-    return profile.role
+class Machine(Document):
+    """Machine document for MongoDB."""
+    meta = {'collection': 'machines', 'ordering': ['name']}
 
-
-class Machine(models.Model):
     STATUS_CHOICES = [
         ('operational', 'Operational'),
         ('broken', 'Broken'),
         ('under_maintenance', 'Under Maintenance'),
     ]
 
-    name = models.CharField(max_length=100)
-    code = models.CharField('Machine code', max_length=30, unique=True)
-    machine_type = models.CharField('Machine type', max_length=100)
-    location = models.CharField(max_length=100)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='operational')
-
-    class Meta:
-        ordering = ['name']
+    name = StringField(required=True)
+    code = StringField(db_field='code', required=True, unique=True)
+    machine_type = StringField(db_field='machine_type', required=True)
+    location = StringField(required=True)
+    status = StringField(choices=STATUS_CHOICES, default='operational')
 
     def __str__(self):
         return f"{self.name} ({self.code})"
@@ -60,7 +52,10 @@ class Machine(models.Model):
         return colors[self.status]
 
 
-class Breakdown(models.Model):
+class Breakdown(Document):
+    """Breakdown document for MongoDB."""
+    meta = {'collection': 'breakdowns', 'ordering': ['-breakdown_date', '-id']}
+
     CATEGORY_CHOICES = [
         ('electrical', 'Electrical outage'),
         ('mechanical', 'Mechanical problem'),
@@ -77,18 +72,13 @@ class Breakdown(models.Model):
         ('resolved', 'Resolved'),
     ]
 
-    machine = models.ForeignKey(Machine, on_delete=models.CASCADE, related_name='breakdowns')
-    category = models.CharField(
-        'Breakdown type', max_length=20, choices=CATEGORY_CHOICES, default='other')
-    description = models.TextField()
-    breakdown_date = models.DateField('Breakdown date', default=date.today)
-    priority = models.CharField(max_length=10, choices=PRIORITY_CHOICES, default='medium')
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='reported')
-    reported_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
-                                    related_name='reported_breakdowns')
-
-    class Meta:
-        ordering = ['-breakdown_date', '-id']
+    machine = ReferenceField(Machine, required=True, reverse_delete_rule=CASCADE)
+    category = StringField(db_field='category', max_length=20, choices=CATEGORY_CHOICES, default='other')
+    description = StringField(required=True)
+    breakdown_date = DateTimeField(default=datetime.utcnow)
+    priority = StringField(db_field='priority', max_length=10, choices=PRIORITY_CHOICES, default='medium')
+    status = StringField(db_field='status', max_length=20, choices=STATUS_CHOICES, default='reported')
+    reported_by_user_id = StringField()  # Stores Django User username
 
     def __str__(self):
         return f"Breakdown #{self.id} - {self.machine.name}"
@@ -104,23 +94,22 @@ class Breakdown(models.Model):
         return colors[self.status]
 
 
-class Intervention(models.Model):
+class Intervention(Document):
+    """Intervention document for MongoDB."""
+    meta = {'collection': 'interventions', 'ordering': ['-intervention_date', '-id']}
+
     STATUS_CHOICES = [
         ('pending', 'Pending'),
         ('in_progress', 'In Progress'),
         ('completed', 'Completed'),
     ]
 
-    breakdown = models.ForeignKey(Breakdown, on_delete=models.CASCADE, related_name='interventions')
-    technician = models.ForeignKey(User, on_delete=models.SET_NULL, null=True,
-                                   related_name='interventions')
-    diagnosis = models.TextField(blank=True)
-    repair_description = models.TextField(blank=True)
-    intervention_date = models.DateField('Intervention date', default=date.today)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
-
-    class Meta:
-        ordering = ['-intervention_date', '-id']
+    breakdown = ReferenceField(Breakdown, required=True, reverse_delete_rule=CASCADE)
+    technician_user_id = StringField()  # Stores Django User username
+    diagnosis = StringField()
+    repair_description = StringField()
+    intervention_date = DateTimeField(default=datetime.utcnow)
+    status = StringField(max_length=20, choices=STATUS_CHOICES, default='pending')
 
     def __str__(self):
         return f"Intervention #{self.id} - {self.breakdown}"
