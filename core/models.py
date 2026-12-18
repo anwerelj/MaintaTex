@@ -106,6 +106,9 @@ class Intervention(Document):
 
     breakdown = ReferenceField(Breakdown, required=True, reverse_delete_rule=CASCADE)
     technician_user_id = StringField()  # Stores Django User username
+    description = StringField()
+    failure_mode = StringField()
+    replaceable_part = StringField()
     diagnosis = StringField()
     repair_description = StringField()
     intervention_date = DateTimeField(default=datetime.utcnow)

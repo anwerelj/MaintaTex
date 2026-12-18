@@ -4,16 +4,16 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import User
 from django.http import Http404
 from django.shortcuts import redirect
-from django.urls import reverse_lazy
-from django.views import View
-from django.views.generic import ListView, TemplateView, FormView, CreateView, UpdateView, DeleteView
-from mongoengine.errors import DoesNotExist, ValidationError
+from django.urls import reverse, reverse_lazy
+from django.views.generic import ListView, TemplateView, FormView
+from mongoengine.errors import DoesNotExist
 
 from .forms import (
     BreakdownForm, InterventionForm, MachineForm, ReportBreakdownForm,
     SignUpForm, TechnicianInterventionForm, UserForm
 )
 from .models import Breakdown, Intervention, Machine, Profile
+from .user_roles import get_user_role
 
 
 class HomeView(TemplateView):
@@ -42,7 +42,7 @@ class DashboardView(LoginRequiredMixin, TemplateView):
         role = get_user_role(self.request.user)
         if role == 'administrator':
             context = {
-                'users_count': User.objects.count(),
+                'users_count': User.objects.exclude(is_superuser=True).count(),
                 'machines_count': Machine.objects.count(),
                 'breakdowns_count': Breakdown.objects.count(),
                 'interventions_count': Intervention.objects.count(),
@@ -111,18 +111,6 @@ class ProfileObjectMixin:
             raise Http404("Profile not found")
 
 
-def get_user_role(user):
-    if not user.is_authenticated:
-        return None
-    if user.is_superuser:
-        return 'administrator'
-    try:
-        profile = Profile.objects.get(user_id=user.username)
-        return profile.role
-    except DoesNotExist:
-        return None
-
-
 class RoleRequiredMixin:
     """Mixin to restrict access based on roles."""
 
@@ -147,7 +135,11 @@ class UserListView(RoleRequiredMixin, LoginRequiredMixin, ListView):
     allowed_roles = ['administrator']
 
     def get_queryset(self):
-        return User.objects.order_by('username')
+        profiles = {profile.user_id: profile for profile in Profile.objects}
+        users = list(User.objects.exclude(is_superuser=True).order_by('username'))
+        for user in users:
+            user.profile = profiles.get(user.username)
+        return users
 
 
 class UserCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
@@ -176,25 +168,14 @@ class UserUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
 
     def get_object(self):
         try:
-            return User.objects.get(id=self.kwargs['pk'])
+            return User.objects.exclude(is_superuser=True).get(id=self.kwargs['pk'])
         except User.DoesNotExist:
             raise Http404("User not found")
 
-    def get_initial(self):
-        user = self.get_object()
-        initial = super().get_initial()
-        initial['username'] = user.username
-        initial['first_name'] = user.first_name
-        initial['last_name'] = user.last_name
-        initial['email'] = user.email
-        initial['is_active'] = user.is_active
-        try:
-            profile = Profile.objects.get(user_id=user.username)
-            initial['role'] = profile.role
-            initial['phone_number'] = profile.phone_number
-        except Profile.DoesNotExist:
-            pass
-        return initial
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['instance'] = self.get_object()
+        return kwargs
 
     def form_valid(self, form):
         form.save()
@@ -203,8 +184,7 @@ class UserUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        user = self.get_object()
-        context['title'] = f'Edit user: {user.username}'
+        context['title'] = f'Edit user: {self.get_object().username}'
         context['cancel_url'] = 'core:user_list'
         return context
 
@@ -215,7 +195,7 @@ class UserDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
 
     def get_object(self):
         try:
-            return User.objects.get(id=self.kwargs['pk'])
+            return User.objects.exclude(is_superuser=True).get(id=self.kwargs['pk'])
         except User.DoesNotExist:
             raise Http404("User not found")
 
@@ -234,6 +214,7 @@ class UserDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
         if user == request.user:
             messages.error(request, 'You cannot delete your own account.')
             return redirect('core:user_list')
+        Profile.objects(user_id=user.username).delete()
         user.delete()
         messages.success(request, 'User account deleted.')
         return redirect('core:user_list')
@@ -325,7 +306,10 @@ class MachineDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         machine = self.get_object()
-        context['object_name'] = f'the machine "{machine.name}" (its breakdowns and interventions will also be deleted)'
+        context['object_name'] = (
+            f'the machine "{machine.name}" '
+            '(its breakdowns and interventions will also be deleted)'
+        )
         context['cancel_url'] = 'core:machine_list'
         return context
 
@@ -360,8 +344,7 @@ class BreakdownCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
     allowed_roles = ['administrator', 'production_manager']
 
     def get_form_class(self):
-        role = get_user_role(self.request.user)
-        if role == 'administrator':
+        if get_user_role(self.request.user) == 'administrator':
             return BreakdownForm
         return ReportBreakdownForm
 
@@ -390,15 +373,14 @@ class BreakdownUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
     allowed_roles = ['administrator', 'production_manager']
 
     def get_form_class(self):
-        role = get_user_role(self.request.user)
-        if role == 'administrator':
+        if get_user_role(self.request.user) == 'administrator':
             return BreakdownForm
         return ReportBreakdownForm
 
     def get_editable_breakdowns(self):
-        if get_user_role(self.request.user) == 'production_manager':
-            return Breakdown.objects(reported_by_user_id=self.request.user.username)
-        return Breakdown.objects.all()
+        if get_user_role(self.request.user) == 'administrator':
+            return Breakdown.objects.all()
+        return Breakdown.objects(reported_by_user_id=self.request.user.username)
 
     def get_object(self):
         return self.get_editable_breakdowns().get(id=self.kwargs['pk'])
@@ -439,9 +421,9 @@ class BreakdownDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
     allowed_roles = ['administrator', 'production_manager']
 
     def get_editable_breakdowns(self):
-        if get_user_role(self.request.user) == 'production_manager':
-            return Breakdown.objects(reported_by_user_id=self.request.user.username)
-        return Breakdown.objects.all()
+        if get_user_role(self.request.user) == 'administrator':
+            return Breakdown.objects.all()
+        return Breakdown.objects(reported_by_user_id=self.request.user.username)
 
     def get_object(self):
         return self.get_editable_breakdowns().get(id=self.kwargs['pk'])
@@ -481,7 +463,7 @@ class InterventionCreateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
     template_name = 'common/form.html'
     form_class = InterventionForm
     success_url = reverse_lazy('core:intervention_list')
-    allowed_roles = ['maintenance_manager']
+    allowed_roles = ['administrator', 'maintenance_manager']
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -508,7 +490,7 @@ class InterventionUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
     template_name = 'common/form.html'
     form_class = InterventionForm
     success_url = reverse_lazy('core:intervention_list')
-    allowed_roles = ['maintenance_manager']
+    allowed_roles = ['administrator', 'maintenance_manager']
 
     def get_object(self):
         try:
@@ -523,6 +505,9 @@ class InterventionUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
             'technician': intervention.technician_user_id,
             'intervention_date': intervention.intervention_date,
             'status': intervention.status,
+            'description': intervention.description,
+            'failure_mode': intervention.failure_mode,
+            'replaceable_part': intervention.replaceable_part,
             'diagnosis': intervention.diagnosis,
             'repair_description': intervention.repair_description,
         }
@@ -530,9 +515,12 @@ class InterventionUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
     def form_valid(self, form):
         intervention = self.get_object()
         intervention.breakdown = form.cleaned_data['breakdown']
-        intervention.technician_user_id = form.cleaned_data['technician'].username
+        intervention.technician_user_id = form.cleaned_data['technician']
         intervention.intervention_date = form.cleaned_data['intervention_date']
         intervention.status = form.cleaned_data['status']
+        intervention.description = form.cleaned_data['description']
+        intervention.failure_mode = form.cleaned_data['failure_mode']
+        intervention.replaceable_part = form.cleaned_data['replaceable_part']
         intervention.diagnosis = form.cleaned_data['diagnosis']
         intervention.repair_description = form.cleaned_data['repair_description']
         intervention.save()
@@ -550,7 +538,7 @@ class InterventionUpdateView(RoleRequiredMixin, LoginRequiredMixin, FormView):
 
 class InterventionDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
     template_name = 'common/confirm_delete.html'
-    allowed_roles = ['maintenance_manager']
+    allowed_roles = ['administrator', 'maintenance_manager']
 
     def get_object(self):
         try:
@@ -574,11 +562,17 @@ class InterventionDeleteView(RoleRequiredMixin, LoginRequiredMixin, TemplateView
 
 class InterventionDetailView(RoleRequiredMixin, LoginRequiredMixin, TemplateView):
     template_name = 'technician/intervention_detail.html'
-    allowed_roles = ['technician']
+    allowed_roles = ['administrator', 'technician']
 
     def get_object(self):
         try:
-            return Intervention.objects.get(id=self.kwargs['pk'], technician_user_id=self.request.user.username)
+            queryset = Intervention.objects
+            if get_user_role(self.request.user) == 'administrator':
+                return queryset.get(id=self.kwargs['pk'])
+            return queryset.get(
+                id=self.kwargs['pk'],
+                technician_user_id=self.request.user.username,
+            )
         except DoesNotExist:
             raise Http404("Intervention not found")
 
@@ -592,11 +586,17 @@ class InterventionUpdateStatusView(RoleRequiredMixin, LoginRequiredMixin, FormVi
     template_name = 'common/form.html'
     form_class = TechnicianInterventionForm
     success_url = reverse_lazy('core:intervention_detail')
-    allowed_roles = ['technician']
+    allowed_roles = ['administrator', 'technician']
 
     def get_object(self):
         try:
-            return Intervention.objects.get(id=self.kwargs['pk'], technician_user_id=self.request.user.username)
+            queryset = Intervention.objects
+            if get_user_role(self.request.user) == 'administrator':
+                return queryset.get(id=self.kwargs['pk'])
+            return queryset.get(
+                id=self.kwargs['pk'],
+                technician_user_id=self.request.user.username,
+            )
         except DoesNotExist:
             raise Http404("Intervention not found")
 
@@ -604,6 +604,9 @@ class InterventionUpdateStatusView(RoleRequiredMixin, LoginRequiredMixin, FormVi
         intervention = self.get_object()
         return {
             'status': intervention.status,
+            'description': intervention.description,
+            'failure_mode': intervention.failure_mode,
+            'replaceable_part': intervention.replaceable_part,
             'diagnosis': intervention.diagnosis,
             'repair_description': intervention.repair_description,
         }
@@ -611,6 +614,9 @@ class InterventionUpdateStatusView(RoleRequiredMixin, LoginRequiredMixin, FormVi
     def form_valid(self, form):
         intervention = self.get_object()
         intervention.status = form.cleaned_data['status']
+        intervention.description = form.cleaned_data['description']
+        intervention.failure_mode = form.cleaned_data['failure_mode']
+        intervention.replaceable_part = form.cleaned_data['replaceable_part']
         intervention.diagnosis = form.cleaned_data['diagnosis']
         intervention.repair_description = form.cleaned_data['repair_description']
         intervention.save()
@@ -624,6 +630,12 @@ class InterventionUpdateStatusView(RoleRequiredMixin, LoginRequiredMixin, FormVi
         context['title'] = f'Update intervention #{intervention.id}'
         context['cancel_url'] = 'core:intervention_list'
         return context
+
+    def get_success_url(self):
+        return reverse(
+            'core:intervention_detail',
+            kwargs={'pk': self.kwargs['pk']},
+        )
 
 
 def update_statuses_after_intervention(intervention):

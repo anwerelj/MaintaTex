@@ -20,7 +20,7 @@
       <td>{{ breakdown.reported_by.username|default:"-" }}</td>
       <td>
         {% if breakdown.status != 'resolved' %}
-        <a href="{% url 'intervention_add' %}?breakdown={{ breakdown.pk }}" class="btn btn-sm btn-primary">Create intervention</a>
+        <a href="{% url 'core:intervention_add' %}?breakdown={{ breakdown.pk }}" class="btn btn-sm btn-primary">Create intervention</a>
         {% endif %}
       </td>
     </tr>

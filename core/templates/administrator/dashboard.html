@@ -1,36 +1,43 @@
 {% extends 'common/base.html' %}
 
-{% block title %}Administrator dashboard{% endblock %}
+{% block title %}Administration dashboard{% endblock %}
 
 {% block content %}
-<h2 class="mb-4">Administrator dashboard</h2>
+<section class="dashboard-hero dashboard-hero-admin">
+  <div>
+    <span class="dashboard-kicker">SYSTEM CONTROL</span>
+    <h2>Administration overview</h2>
+    <p>Manage users, equipment, faults, and maintenance activity from one workspace.</p>
+  </div>
+  <div class="dashboard-actions">
+    <a href="{% url 'core:user_list' %}" class="btn btn-light">Manage users</a>
+    <a href="{% url 'core:machine_add' %}" class="btn btn-outline-light">Add machine</a>
+  </div>
+</section>
 
-<div class="row mb-4">
-  <div class="col-md-3"><div class="card text-bg-primary mb-3"><div class="card-body">
-    <h6>Users</h6><h2>{{ users_count }}</h2></div></div></div>
-  <div class="col-md-3"><div class="card text-bg-success mb-3"><div class="card-body">
-    <h6>Machines</h6><h2>{{ machines_count }}</h2></div></div></div>
-  <div class="col-md-3"><div class="card text-bg-danger mb-3"><div class="card-body">
-    <h6>Breakdowns</h6><h2>{{ breakdowns_count }}</h2></div></div></div>
-  <div class="col-md-3"><div class="card text-bg-warning mb-3"><div class="card-body">
-    <h6>Interventions</h6><h2>{{ interventions_count }}</h2></div></div></div>
+<div class="dashboard-metrics dashboard-metrics-admin">
+  <article><span>Users</span><strong>{{ users_count }}</strong><small>Application accounts</small></article>
+  <article><span>Machines</span><strong>{{ machines_count }}</strong><small>Registered equipment</small></article>
+  <article><span>Breakdowns</span><strong>{{ breakdowns_count }}</strong><small>Reported faults</small></article>
+  <article><span>Interventions</span><strong>{{ interventions_count }}</strong><small>Maintenance jobs</small></article>
 </div>
 
-<h4>Latest breakdowns</h4>
-<table class="table table-striped">
-  <thead><tr><th>Machine</th><th>Type</th><th>Date</th><th>Priority</th><th>Status</th></tr></thead>
-  <tbody>
-    {% for breakdown in recent_breakdowns %}
-    <tr>
-      <td>{{ breakdown.machine.name }}</td>
-      <td>{{ breakdown.get_category_display }}</td>
-      <td>{{ breakdown.breakdown_date }}</td>
-      <td><span class="badge bg-{{ breakdown.priority_badge }}">{{ breakdown.get_priority_display }}</span></td>
-      <td><span class="badge bg-{{ breakdown.badge_class }}">{{ breakdown.get_status_display }}</span></td>
-    </tr>
-    {% empty %}
-    <tr><td colspan="5" class="text-center">No breakdown yet.</td></tr>
-    {% endfor %}
-  </tbody>
-</table>
+<section class="dashboard-panel">
+  <div class="dashboard-panel-heading">
+    <div><span class="dashboard-kicker">RECENT ACTIVITY</span><h3>Latest breakdowns</h3></div>
+    <a href="{% url 'core:breakdown_list' %}" class="btn btn-outline-primary btn-sm">View all</a>
+  </div>
+  <div class="table-responsive">
+    <table class="table dashboard-table">
+      <thead><tr><th>Machine</th><th>Fault type</th><th>Date</th><th>Priority</th><th>Status</th></tr></thead>
+      <tbody>
+        {% for breakdown in recent_breakdowns %}
+        <tr><td>{{ breakdown.machine.name }}</td><td>{{ breakdown.get_category_display }}</td><td>{{ breakdown.breakdown_date|date:"d/m/Y" }}</td><td><span class="badge bg-{{ breakdown.priority_badge }}">{{ breakdown.get_priority_display }}</span></td><td><span class="badge bg-{{ breakdown.badge_class }}">{{ breakdown.get_status_display }}</span></td></tr>
+        {% empty %}
+        <tr><td colspan="5" class="text-center">No breakdown yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

@@ -3,31 +3,39 @@
 {% block title %}Technician dashboard{% endblock %}
 
 {% block content %}
-<h2 class="mb-4">Technician dashboard</h2>
+<section class="dashboard-hero dashboard-hero-technician">
+  <div>
+    <span class="dashboard-kicker">TECHNICIAN WORKSPACE</span>
+    <h2>Your assigned interventions</h2>
+    <p>Focus on active work, record the failure mode, and close jobs with accurate repair details.</p>
+  </div>
+  <a href="{% url 'core:intervention_list' %}" class="btn btn-light btn-lg">View my work</a>
+</section>
 
-<div class="row mb-4">
-  <div class="col-md-4"><div class="card text-bg-secondary mb-3"><div class="card-body">
-    <h6>Pending</h6><h2>{{ pending_count }}</h2></div></div></div>
-  <div class="col-md-4"><div class="card text-bg-warning mb-3"><div class="card-body">
-    <h6>In progress</h6><h2>{{ in_progress_count }}</h2></div></div></div>
-  <div class="col-md-4"><div class="card text-bg-success mb-3"><div class="card-body">
-    <h6>Completed</h6><h2>{{ completed_count }}</h2></div></div></div>
+<div class="dashboard-metrics dashboard-metrics-technician">
+  <article><span>Pending</span><strong>{{ pending_count }}</strong><small>Ready to start</small></article>
+  <article><span>In progress</span><strong>{{ in_progress_count }}</strong><small>Active repairs</small></article>
+  <article><span>Completed</span><strong>{{ completed_count }}</strong><small>Finished jobs</small></article>
 </div>
 
-<h4>My latest interventions</h4>
-<table class="table table-striped">
-  <thead><tr><th>Machine</th><th>Date</th><th>Status</th><th>Action</th></tr></thead>
-  <tbody>
+<section class="dashboard-panel technician-work">
+  <div class="dashboard-panel-heading">
+    <div><span class="dashboard-kicker">MY TASKS</span><h3>Latest interventions</h3></div>
+  </div>
+  <div class="task-list">
     {% for intervention in recent_interventions %}
-    <tr>
-      <td>{{ intervention.breakdown.machine.name }}</td>
-      <td>{{ intervention.intervention_date }}</td>
-      <td><span class="badge bg-{{ intervention.badge_class }}">{{ intervention.get_status_display }}</span></td>
-      <td><a href="{% url 'intervention_detail' intervention.pk %}" class="btn btn-sm btn-primary">Details</a></td>
-    </tr>
+    <article class="task-item">
+      <div>
+        <span class="task-status badge bg-{{ intervention.badge_class }}">{{ intervention.get_status_display }}</span>
+        <h4>{{ intervention.breakdown.machine.name }}</h4>
+        <p>{{ intervention.description|default:"No intervention description yet."|truncatechars:90 }}</p>
+        <small>{{ intervention.intervention_date|date:"d/m/Y" }} · {{ intervention.failure_mode|default:"Failure mode not recorded" }}</small>
+      </div>
+      <a href="{% url 'core:intervention_detail' intervention.pk %}" class="btn btn-sm btn-primary">Open task</a>
+    </article>
     {% empty %}
-    <tr><td colspan="4" class="text-center">No intervention assigned to you.</td></tr>
+    <p class="text-center text-muted mb-0">No intervention has been assigned to you.</p>
     {% endfor %}
-  </tbody>
-</table>
+  </div>
+</section>
 {% endblock %}

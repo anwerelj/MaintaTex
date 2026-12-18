@@ -26,20 +26,21 @@ print("Seeding MongoDB...")
 
 # Create users
 users = [
-    ('admin', 'admin@maintatex.com', 'Admin', 'User', True, True),
-    ('prod_mgr', 'prod@maintatex.com', 'Production', 'Manager', False, False),
-    ('maint_mgr', 'maint@maintatex.com', 'Maintenance', 'Manager', False, False),
-    ('tech1', 'tech1@maintatex.com', 'Technician', 'One', False, False),
-    ('tech2', 'tech2@maintatex.com', 'Technician', 'Two', False, False),
+    ('anwer', 'anwer@maintatex.com', 'Anwer', 'Admin', True, True, 'yuri95056941'),
+    ('admin', 'admin@maintatex.com', 'Application', 'Administrator', False, False, 'admin123'),
+    ('prod_mgr', 'prod@maintatex.com', 'Production', 'Manager', False, False, 'admin123'),
+    ('maint_mgr', 'maint@maintatex.com', 'Maintenance', 'Manager', False, False, 'admin123'),
+    ('tech1', 'tech1@maintatex.com', 'Technician', 'One', False, False, 'admin123'),
+    ('tech2', 'tech2@maintatex.com', 'Technician', 'Two', False, False, 'admin123'),
 ]
 
-for username, email, first, last, is_staff, is_super in users:
+for username, email, first, last, is_staff, is_super, password in users:
     user, _ = User.objects.get_or_create(username=username, defaults={
         'email': email, 'first_name': first, 'last_name': last,
         'is_staff': is_staff, 'is_superuser': is_super
     })
     if _:
-        user.set_password('admin123')
+        user.set_password(password)
         user.save()
         print(f"Created user: {username}")
 
@@ -73,11 +74,26 @@ print("Created 2 breakdowns")
 
 # Create interventions
 int1 = Intervention.objects.get_or_create(breakdown=bd1, defaults={
-    'technician_user_id': 'tech1', 'diagnosis': 'Replacing faulty spindle bearing', 'repair_description': 'Spindle bearing replaced', 'status': 'completed', 'intervention_date': datetime.now(timezone.utc)
+    'technician_user_id': 'tech1',
+    'description': 'Inspect and replace the faulty spindle bearing',
+    'failure_mode': 'Spindle bearing wear',
+    'replaceable_part': 'Spindle bearing',
+    'diagnosis': 'Replacing faulty spindle bearing',
+    'repair_description': 'Spindle bearing replaced',
+    'status': 'completed',
+    'intervention_date': datetime.now(timezone.utc),
 })[0]
 int2 = Intervention.objects.get_or_create(breakdown=bd2, defaults={
-    'technician_user_id': 'tech2', 'diagnosis': 'Checking vibration source', 'repair_description': 'Balance corrected', 'status': 'in_progress', 'intervention_date': datetime.now(timezone.utc)
+    'technician_user_id': 'tech2',
+    'description': 'Check the vibration source and balance the rotating assembly',
+    'failure_mode': 'Excessive vibration',
+    'replaceable_part': 'Drive belt',
+    'diagnosis': 'Checking vibration source',
+    'repair_description': 'Balance corrected',
+    'status': 'in_progress',
+    'intervention_date': datetime.now(timezone.utc),
 })[0]
 print("Created 2 interventions")
 
-print("\nDone! Login with: admin / admin123")
+print("\nDone! Superuser: anwer / yuri95056941")
+print("Application administrator: admin / admin123")

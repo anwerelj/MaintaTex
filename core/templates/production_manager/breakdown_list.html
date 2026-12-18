@@ -5,7 +5,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
   <h2>My reported breakdowns</h2>
-  <a href="{% url 'breakdown_add' %}" class="btn btn-primary">+ Report a breakdown</a>
+  <a href="{% url 'core:breakdown_add' %}" class="btn btn-primary">+ Report a breakdown</a>
 </div>
 
 <table class="table table-striped">
@@ -21,8 +21,8 @@
       <td><span class="badge bg-{{ breakdown.priority_badge }}">{{ breakdown.get_priority_display }}</span></td>
       <td><span class="badge bg-{{ breakdown.badge_class }}">{{ breakdown.get_status_display }}</span></td>
       <td>
-        <a href="{% url 'breakdown_edit' breakdown.pk %}" class="btn btn-sm btn-warning">Edit</a>
-        <a href="{% url 'breakdown_delete' breakdown.pk %}" class="btn btn-sm btn-danger">Delete</a>
+        <a href="{% url 'core:breakdown_edit' breakdown.pk %}" class="btn btn-sm btn-warning">Edit</a>
+        <a href="{% url 'core:breakdown_delete' breakdown.pk %}" class="btn btn-sm btn-danger">Delete</a>
       </td>
     </tr>
     {% empty %}

@@ -54,11 +54,25 @@ python manage.py runserver
 
 | Username | Password | Role |
 |----------|----------|------|
+| anwer | yuri95056941 | Superuser |
 | admin | admin123 | Administrator |
 | prod_mgr | admin123 | Production Manager |
 | maint_mgr | admin123 | Maintenance Manager |
 | tech1 | admin123 | Technician |
 | tech2 | admin123 | Technician |
+
+## Roles and Permissions
+
+| Role | Manage users | Manage machines | Report breakdowns | Assign interventions | Perform repairs |
+|---|---:|---:|---:|---:|---:|
+| Superuser (`anwer`) | Yes | Yes | Yes | Yes | Yes |
+| Administrator (`admin`) | Yes | Yes | Yes | Yes | No |
+| Maintenance Manager | No | View | View | Yes | No |
+| Production Manager | No | View | Yes | No | No |
+| Technician | No | View | No | No | Yes |
+
+The Django superuser uses Jazzmin at `/admin/`. Application roles use the
+MaintaTex pages and keep business data in MongoDB.
 
 ## Project Structure
 
@@ -89,6 +103,7 @@ MaintaTex/
 
 - Access: `http://localhost:8000/admin/`
 - Manages: Users, Groups (Django auth)
+- `anwer` is the only Django superuser
 - Note: MongoEngine documents are managed through web pages, not Django admin
 
 ## Key Concepts

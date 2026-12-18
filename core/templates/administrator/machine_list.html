@@ -5,7 +5,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-4">
   <h2>Machines</h2>
-  <a href="{% url 'machine_add' %}" class="btn btn-primary">+ Add a machine</a>
+  <a href="{% url 'core:machine_add' %}" class="btn btn-primary">+ Add a machine</a>
 </div>
 
 <table class="table table-striped">
@@ -19,8 +19,8 @@
       <td>{{ machine.location }}</td>
       <td><span class="badge bg-{{ machine.badge_class }}">{{ machine.get_status_display }}</span></td>
       <td>
-        <a href="{% url 'machine_edit' machine.pk %}" class="btn btn-sm btn-warning">Edit</a>
-        <a href="{% url 'machine_delete' machine.pk %}" class="btn btn-sm btn-danger">Delete</a>
+        <a href="{% url 'core:machine_edit' machine.pk %}" class="btn btn-sm btn-warning">Edit</a>
+        <a href="{% url 'core:machine_delete' machine.pk %}" class="btn btn-sm btn-danger">Delete</a>
       </td>
     </tr>
     {% empty %}

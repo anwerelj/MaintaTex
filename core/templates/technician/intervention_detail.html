@@ -26,6 +26,15 @@
       <dt class="col-sm-4">Intervention date</dt>
       <dd class="col-sm-8">{{ intervention.intervention_date }}</dd>
 
+      <dt class="col-sm-4">Intervention description</dt>
+      <dd class="col-sm-8">{{ intervention.description|default:"-"|linebreaksbr }}</dd>
+
+      <dt class="col-sm-4">Failure mode</dt>
+      <dd class="col-sm-8">{{ intervention.failure_mode|default:"-"|linebreaksbr }}</dd>
+
+      <dt class="col-sm-4">Replaceable part</dt>
+      <dd class="col-sm-8">{{ intervention.replaceable_part|default:"-" }}</dd>
+
       <dt class="col-sm-4">Status</dt>
       <dd class="col-sm-8"><span class="badge bg-{{ intervention.badge_class }}">{{ intervention.get_status_display }}</span></dd>
 
@@ -38,6 +47,6 @@
   </div>
 </div>
 
-<a href="{% url 'intervention_update' intervention.pk %}" class="btn btn-warning">Update status / diagnosis / repair</a>
-<a href="{% url 'intervention_list' %}" class="btn back-button">&larr; Back to the list</a>
+<a href="{% url 'core:intervention_update' intervention.pk %}" class="btn btn-warning">Update status / diagnosis / repair</a>
+<a href="{% url 'core:intervention_list' %}" class="btn back-button">&larr; Back to the list</a>
 {% endblock %}
