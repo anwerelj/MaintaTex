@@ -37,6 +37,8 @@ class CustomUserAdmin(BaseUserAdmin):
 @admin.register(Profile)
 class ProfileAdmin(admin.ModelAdmin):
     list_display = ('user', 'role', 'phone_number')
+    list_editable = ('role',)
+    list_display_links = ('user',)
     list_filter = ('role',)
     search_fields = ('user__username', 'user__email', 'phone_number')
     list_per_page = 10
@@ -45,6 +47,8 @@ class ProfileAdmin(admin.ModelAdmin):
 @admin.register(Machine)
 class MachineAdmin(admin.ModelAdmin):
     list_display = ('name', 'code', 'machine_type', 'location', 'status')
+    list_editable = ('status',)
+    list_display_links = ('name',)
     list_filter = ('status', 'machine_type')
     search_fields = ('name', 'code', 'location')
     list_per_page = 10
@@ -53,6 +57,8 @@ class MachineAdmin(admin.ModelAdmin):
 @admin.register(Breakdown)
 class BreakdownAdmin(admin.ModelAdmin):
     list_display = ('machine', 'category', 'priority', 'status', 'reported_by', 'breakdown_date')
+    list_editable = ('status', 'priority')
+    list_display_links = ('machine',)
     list_filter = ('status', 'priority', 'category')
     search_fields = ('machine__name', 'machine__code', 'description')
     list_per_page = 10
@@ -61,6 +67,8 @@ class BreakdownAdmin(admin.ModelAdmin):
 @admin.register(Intervention)
 class InterventionAdmin(admin.ModelAdmin):
     list_display = ('breakdown', 'technician', 'status', 'intervention_date')
+    list_editable = ('status',)
+    list_display_links = ('breakdown',)
     list_filter = ('status',)
     search_fields = ('breakdown__machine__name', 'technician__username', 'description')
     list_per_page = 10
