@@ -24,7 +24,7 @@
           {{ user.get_full_name|default:user.username }}
           <span class="badge bg-secondary">{% if user.is_superuser %}Superuser{% elif current_user_profile %}{{ current_user_profile.get_role_display }}{% else %}No role{% endif %}</span>
         </span>
-        <form method="post" action="{% url 'core:logout' %}">
+        <form method="post" action="{% url 'logout' %}">
           {% csrf_token %}
           <button type="submit" class="btn btn-outline-light btn-sm">Logout</button>
         </form>

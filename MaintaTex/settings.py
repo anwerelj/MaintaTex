@@ -1,6 +1,4 @@
-import os
 from pathlib import Path
-from mongoengine import connect
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -8,12 +6,6 @@ SECRET_KEY = 'django-insecure-tw-li0w@w@r1h(4qe-_6z6(*a=lx@!bsl^(csl8_7jpe)v3vsk
 DEBUG = True
 
 ALLOWED_HOSTS = []
-
-# MongoDB connection
-connect(
-    db=os.getenv('MONGO_DB', 'maintatex'),
-    host=os.getenv('MONGO_URI', 'mongodb://localhost:27017/maintatex'),
-)
 
 INSTALLED_APPS = [
     'jazzmin',
@@ -23,8 +15,14 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'crispy_forms',
+    'crispy_bootstrap4',
+    'accounts',
     'core',
 ]
+
+CRISPY_ALLOWED_TEMPLATE_PACKS = 'bootstrap4'
+CRISPY_TEMPLATE_PACK = 'bootstrap4'
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
@@ -58,8 +56,12 @@ WSGI_APPLICATION = 'MaintaTex.wsgi.application'
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': 'mydb',
+        'USER': 'dsiauser',
+        'PASSWORD': '123456789',
+        'HOST': 'localhost',
+        'PORT': '5432',
     }
 }
 
@@ -77,9 +79,9 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 
-LOGIN_URL = 'core:login'
-LOGIN_REDIRECT_URL = 'core:dashboard'
-LOGOUT_REDIRECT_URL = 'core:login'
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'home'
+LOGOUT_REDIRECT_URL = 'home'
 
 # Jazzmin settings
 JAZZMIN_SETTINGS = {

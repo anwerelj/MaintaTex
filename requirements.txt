@@ -1,4 +1,5 @@
 django
-mongoengine
-pymongo
 django-jazzmin
+psycopg2-binary
+django-crispy-forms
+crispy-bootstrap4
