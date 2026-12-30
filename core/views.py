@@ -11,10 +11,21 @@ from django.views.generic import (
 
 from .forms import (
     BreakdownForm, InterventionForm, MachineForm, ReportBreakdownForm,
-    TechnicianInterventionForm, UserForm
+    SignUpForm, TechnicianInterventionForm, UserForm
 )
 from .models import Breakdown, Intervention, Machine
 from .user_roles import get_user_role
+
+
+class SignUpView(CreateView):
+    model = User
+    form_class = SignUpForm
+    success_url = reverse_lazy('login')
+    template_name = 'registration/signup.html'
+
+    def form_valid(self, form):
+        messages.success(self.request, 'Account created. You can log in now.')
+        return super().form_valid(form)
 
 
 class HomeView(TemplateView):
