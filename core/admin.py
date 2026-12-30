@@ -2,6 +2,8 @@ from django.contrib import admin
 from django.contrib.auth.models import User
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 
+from .models import Breakdown, Intervention, Machine, Profile
+
 
 # Unregister the original User admin
 admin.site.unregister(User)
@@ -30,3 +32,9 @@ class CustomUserAdmin(BaseUserAdmin):
             'fields': ('username', 'email', 'password1', 'password2'),
         }),
     )
+
+
+admin.site.register(Profile)
+admin.site.register(Machine)
+admin.site.register(Breakdown)
+admin.site.register(Intervention)
